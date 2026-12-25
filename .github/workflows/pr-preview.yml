@@ -1,0 +1,93 @@
+name: BUS_BRO PR Checks & Owner Approval Preview
+
+on:
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pr-verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies
+        run: npm ci || npm install
+
+      - name: Type check and unit tests
+        run: |
+          npm run lint | tee pr-lint.log
+          npm run test:vitest | tee pr-vitest.log
+
+      - name: Production build check
+        run: npm run build | tee pr-build.log
+
+      - name: Run Playwright preview check (when PREVIEW_URL is set)
+        if: env.PREVIEW_URL != ''
+        env:
+          PREVIEW_URL: ${{ vars.PREVIEW_URL || secrets.PREVIEW_URL }}
+          SEARCH_MODE: nightly
+        run: |
+          mkdir -p monitor-artifacts/screenshots
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+          BASE_URL="$PREVIEW_URL" npx playwright test --config=playwright.config.ts 2>&1 | tee monitor-artifacts/monitor-log.txt
+
+      - name: Upload PR test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr-${{ github.event.pull_request.number }}-checks
+          path: |
+            pr-*.log
+            monitor-artifacts/
+            playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Comment preview link, test status, and owner checklist on PR
+        if: always()
+        uses: actions/github-script@v7
+        env:
+          PREVIEW_URL: ${{ vars.PREVIEW_URL || secrets.PREVIEW_URL }}
+          JOB_STATUS: ${{ job.status }}
+        with:
+          script: |
+            const previewUrl = (process.env.PREVIEW_URL || '').trim();
+            const safePreview = /^https?:\/\//i.test(previewUrl)
+              ? previewUrl
+              : 'Not configured yet (set `PREVIEW_URL` repository variable or secret).';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const statusEmoji = process.env.JOB_STATUS === 'success' ? 'PASS' : 'FAIL';
+
+            const body = [
+              `### BUS_BRO Pull Request Check — **${statusEmoji}**`,
+              `- **Preview link:** ${safePreview}`,
+              `- **Run log & screenshots:** ${runUrl}`,
+              '',
+              '#### Owner verification checklist (approve PR only after checking all items)',
+              '- [ ] Map loads cleanly on a phone-size screen',
+              '- [ ] Live buses appear (or scheduled timetable fallback is honest if upstream GPS is down)',
+              '- [ ] Search works (Gajuwaka, RTC Complex, Maddilapalem, Scindia, 400)',
+              '- [ ] Dark mode works cleanly with readable contrast',
+              '',
+              '#### Separate explicit approval required',
+              '- [ ] Confirmed this PR does **not** change API keys, login/auth, data licences, or delete existing features (unless separately approved by the owner).',
+            ].join('\n');
+
+            await github.rest.issues.createComment({
+              ...context.repo,
+              issue_number: context.issue.number,
+              body,
+            });

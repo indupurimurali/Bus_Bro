@@ -1,0 +1,119 @@
+name: BUS_BRO Post-Release 1-Hour Watch & Rollback Alert
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  watch-after-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Validate BASE_URL secret
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            echo "::error::BASE_URL GitHub Secret is not configured."
+            exit 1
+          fi
+          node -e '
+            const parsed = new URL(process.env.BASE_URL);
+            if (!["http:", "https:"].includes(parsed.protocol)) {
+              throw new Error("BASE_URL must use http:// or https://");
+            }
+          '
+
+      - name: Install Playwright (without touching app lockfile)
+        run: |
+          mkdir -p monitor-artifacts/screenshots
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+
+      - name: Run checks across 1 hour after release (4 checks, 15 min apart)
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+          SEARCH_MODE: hourly
+        run: |
+          set -o pipefail
+          for round in 1 2 3 4; do
+            echo "=== Post-release check round $round/4 at $(date -u +%Y-%m-%dT%H:%M:%SZ) ===" | tee -a monitor-artifacts/monitor-log.txt
+            if ! npx playwright test --config=playwright.config.ts 2>&1 | tee -a monitor-artifacts/monitor-log.txt; then
+              echo "Post-release check FAILED on round $round/4" | tee -a monitor-artifacts/monitor-log.txt
+              exit 1
+            fi
+            if [ "$round" -lt 4 ]; then
+              echo "Round $round passed. Waiting 15 minutes before next check..." | tee -a monitor-artifacts/monitor-log.txt
+              sleep 900
+            fi
+          done
+
+      - name: Upload post-release artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: post-release-watch-${{ github.run_id }}
+          path: |
+            monitor-artifacts/
+            playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Trigger automatic rollback webhook (if configured)
+        if: failure() && env.ROLLBACK_WEBHOOK_URL != ''
+        env:
+          ROLLBACK_WEBHOOK_URL: ${{ secrets.ROLLBACK_WEBHOOK_URL }}
+          RELEASE_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          node -e '
+            const url = process.env.ROLLBACK_WEBHOOK_URL;
+            const parsed = new URL(url);
+            if (!["http:", "https:"].includes(parsed.protocol)) {
+              throw new Error("ROLLBACK_WEBHOOK_URL must use http:// or https://");
+            }
+            fetch(url, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                reason: "post_release_check_failed",
+                release_sha: process.env.RELEASE_SHA,
+                run_url: process.env.RUN_URL,
+              }),
+              signal: AbortSignal.timeout(15000),
+            }).then((res) => {
+              if (!res.ok) throw new Error("Rollback webhook returned HTTP " + res.status);
+              console.log("Rollback webhook triggered successfully.");
+            }).catch((err) => {
+              console.error("Rollback webhook failed:", err);
+              process.exit(1);
+            });
+          '
+
+      - name: Send Telegram alert on post-release failure
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_LOG_PATH: monitor-artifacts/monitor-log.txt
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          export ALERT_MESSAGE="BUS_BRO POST-RELEASE CHECK FAILED (commit ${RELEASE_SHA}).
+          Roll back to the previous live version immediately (or confirm automatic rollback webhook).
+          Run: ${RUN_URL}"
+          node .github/scripts/send-telegram-alert.mjs

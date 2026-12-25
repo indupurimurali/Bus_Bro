@@ -1,0 +1,191 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  html.busbro-large-text {
+    font-size: 112.5%;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle custom scrollbars for fleet panels */
+.busbro-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.busbro-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.busbro-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 3px;
+}
+.busbro-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 139, 0.55);
+}
+
+/* Clean Leaflet marker & popup overrides */
+.busbro-leaflet-marker {
+  background: transparent;
+  border: none;
+}
+
+.busbro-bus-rotator {
+  transition: transform 0.7s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+  transform-origin: center center;
+}
+
+.busbro-pulse-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: busbro-ambient-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.busbro-telemetry-ping {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border-radius: 9999px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.55);
+  will-change: transform, opacity;
+}
+
+.busbro-telemetry-ping[data-ping="a"] {
+  animation: busbro-ping-a 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+.busbro-telemetry-ping[data-ping="b"] {
+  animation: busbro-ping-b 1.15s cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+}
+
+@keyframes busbro-ambient-pulse {
+  0% {
+    transform: translate(-50%, -50%) scale(0.68);
+    opacity: 0.65;
+  }
+  70% {
+    transform: translate(-50%, -50%) scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes busbro-ping-a {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.85);
+    opacity: 0;
+  }
+}
+
+@keyframes busbro-ping-b {
+  0% {
+    transform: translate(-50%, -50%) scale(0.55);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.85);
+    opacity: 0;
+  }
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.16), 0 4px 10px -4px rgba(15, 23, 42, 0.1);
+}
+
+.dark .leaflet-popup-content-wrapper,
+.dark .leaflet-popup-tip {
+  background: #181c23;
+  color: #f1f5f9;
+}
+
+.leaflet-popup-content {
+  margin: 12px 14px;
+}
+
+.leaflet-tile-pane .busbro-dark-tiles {
+  filter: invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.75);
+}
+
+/* Sunlight high-contrast outdoor mode for bright glare readability */
+html.busbro-sunlight {
+  color-scheme: light;
+}
+
+html.busbro-sunlight body {
+  background: #ffffff !important;
+  color: #000000 !important;
+}
+
+html.busbro-sunlight header,
+html.busbro-sunlight main,
+html.busbro-sunlight aside,
+html.busbro-sunlight [role="dialog"] > div {
+  filter: contrast(1.18) saturate(1.12);
+}
+
+html.busbro-sunlight .leaflet-tile-pane {
+  filter: contrast(1.18) brightness(1.04) saturate(1.08);
+}
+
+html.busbro-sunlight p,
+html.busbro-sunlight span,
+html.busbro-sunlight label {
+  text-shadow: none;
+}
+
+html.busbro-sunlight button:focus-visible,
+html.busbro-sunlight input:focus-visible,
+html.busbro-sunlight select:focus-visible {
+  outline: 3px solid #000000 !important;
+  outline-offset: 2px;
+}
+
+html.busbro-sunlight .border,
+html.busbro-sunlight .border-b,
+html.busbro-sunlight .border-t,
+html.busbro-sunlight .border-r {
+  border-color: #334155 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

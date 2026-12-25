@@ -1,0 +1,210 @@
+name: BUS_BRO Scheduled Self-Monitoring
+
+on:
+  schedule:
+    # Every hour (2 searches: Gajuwaka, RTC Complex)
+    - cron: '0 * * * *'
+    # Every night at 02:00 IST = 20:30 UTC previous day (all 5 searches)
+    - cron: '30 20 * * *'
+  workflow_dispatch:
+    inputs:
+      search_mode:
+        description: 'Search mode (hourly = 2 searches, nightly = all 5 searches)'
+        required: true
+        default: 'nightly'
+        type: choice
+        options:
+          - hourly
+          - nightly
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  monitor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Determine search mode
+        id: mode
+        env:
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          INPUT_MODE: ${{ inputs.search_mode }}
+        run: |
+          if [ -n "$INPUT_MODE" ]; then
+            echo "search_mode=$INPUT_MODE" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT_SCHEDULE" = "30 20 * * *" ]; then
+            echo "search_mode=nightly" >> "$GITHUB_OUTPUT"
+          else
+            echo "search_mode=hourly" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Validate BASE_URL secret
+        id: config
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+        run: |
+          if [ -z "$BASE_URL" ]; then
+            echo "::error::BASE_URL GitHub Secret is not configured."
+            exit 1
+          fi
+          node -e '
+            const raw = process.env.BASE_URL;
+            const parsed = new URL(raw);
+            if (!["http:", "https:"].includes(parsed.protocol)) {
+              throw new Error("BASE_URL must use http:// or https://");
+            }
+          '
+
+      - name: Install Playwright (without touching app lockfile)
+        run: |
+          mkdir -p monitor-artifacts/screenshots
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+
+      - name: Capture /api/health snapshot
+        continue-on-error: true
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const base = process.env.BASE_URL.replace(/\/+$/, "");
+            fetch(base + "/api/health", { signal: AbortSignal.timeout(10000) })
+              .then(async (res) => {
+                const text = await res.text();
+                let body;
+                try { body = JSON.parse(text); } catch { body = { raw: text.slice(0, 2000) }; }
+                fs.writeFileSync(
+                  "monitor-artifacts/health-snapshot.json",
+                  JSON.stringify({ checkedAtIso: new Date().toISOString(), httpStatus: res.status, body }, null, 2)
+                );
+              })
+              .catch((err) => {
+                fs.writeFileSync(
+                  "monitor-artifacts/health-snapshot.json",
+                  JSON.stringify({ checkedAtIso: new Date().toISOString(), httpStatus: 0, error: String(err) }, null, 2)
+                );
+              });
+          '
+
+      - name: Run Playwright mobile checks
+        id: playwright
+        env:
+          BASE_URL: ${{ secrets.BASE_URL }}
+          SEARCH_MODE: ${{ steps.mode.outputs.search_mode }}
+        run: |
+          set -o pipefail
+          npx playwright test --config=playwright.config.ts 2>&1 | tee monitor-artifacts/monitor-log.txt
+
+      - name: Upload logs, screenshots, and health snapshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: monitor-${{ steps.mode.outputs.search_mode }}-${{ github.run_id }}
+          path: |
+            monitor-artifacts/
+            playwright-report/
+          retention-days: 14
+          if-no-files-found: warn
+
+      - name: Send Telegram alert with error log
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ALERT_LOG_PATH: monitor-artifacts/monitor-log.txt
+          SEARCH_MODE: ${{ steps.mode.outputs.search_mode }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          export ALERT_MESSAGE="BUS_BRO monitoring FAILED (${SEARCH_MODE} check).
+          Run: ${RUN_URL}
+          Check the attached log and GitHub issue labelled needs-approval."
+          node .github/scripts/send-telegram-alert.mjs
+
+      - name: Open or comment on single needs-approval GitHub issue
+        if: failure()
+        uses: actions/github-script@v7
+        env:
+          SEARCH_MODE: ${{ steps.mode.outputs.search_mode }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const label = 'needs-approval';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const nowIso = new Date().toISOString();
+            const mode = process.env.SEARCH_MODE || 'hourly';
+
+            let healthText = 'Health snapshot unavailable.';
+            if (fs.existsSync('monitor-artifacts/health-snapshot.json')) {
+              healthText = fs.readFileSync('monitor-artifacts/health-snapshot.json', 'utf8').slice(0, 3500);
+            }
+
+            let logTail = 'No log file captured.';
+            if (fs.existsSync('monitor-artifacts/monitor-log.txt')) {
+              const raw = fs.readFileSync('monitor-artifacts/monitor-log.txt', 'utf8');
+              logTail = raw.slice(Math.max(0, raw.length - 3000));
+            }
+
+            // Ensure the needs-approval label exists
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch {
+              await github.rest.issues.createLabel({
+                ...context.repo,
+                name: label,
+                color: 'D93F0B',
+                description: 'Automated monitoring failure awaiting owner approval',
+              });
+            }
+
+            const existing = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              labels: label,
+              per_page: 5,
+            });
+
+            const body = [
+              `### Failure Report (${mode} check)`,
+              `- **What failed:** Playwright mobile monitoring / \`/api/health\` check failed`,
+              `- **Checked at (UTC):** ${nowIso}`,
+              `- **Run link:** ${runUrl}`,
+              `- **Proposed fix:** Inspect log tail & health snapshot below. If upstream APSRTC feed is stale, wait for recovery; if app regression, open a PR on a separate branch.`,
+              `- **Risk:** Low (no live changes made without owner PR approval)`,
+              '',
+              '#### Health snapshot',
+              '```json',
+              healthText,
+              '```',
+              '',
+              '#### Error log (tail)',
+              '```text',
+              logTail,
+              '```',
+            ].join('\n');
+
+            if (existing.data.length > 0) {
+              const issue = existing.data[0];
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: issue.number,
+                body: `New failure detected (still open since ${issue.created_at}):\n\n${body}`,
+              });
+            } else {
+              await github.rest.issues.create({
+                ...context.repo,
+                title: `Monitoring alert: BUS_BRO ${mode} check failed`,
+                labels: [label],
+                body: `**Since when:** ${nowIso}\n\n${body}`,
+              });
+            }

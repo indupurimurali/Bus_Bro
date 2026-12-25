@@ -1,0 +1,10 @@
+{
+  "name": "BUS_BRO",
+  "description": "Real-time Visakhapatnam APSRTC bus tracking dashboard with live GPS telemetry, interactive OpenStreetMap map, route monitoring, 2-minute stop arrival push notifications, and commuter accounts.",
+  "requestFramePermissions": [
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

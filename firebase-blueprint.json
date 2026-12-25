@@ -1,0 +1,244 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated BUS_BRO commuter profile with saved APSRTC routes and watched stops.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Authentication user UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified user email address (PII - owner-only access).",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "description": "User account role (always commuter on self-creation).",
+          "enum": ["commuter", "dispatcher"]
+        },
+        "savedRouteIds": {
+          "type": "array",
+          "description": "Bounded list of saved Visakhapatnam APSRTC route IDs (max 20)."
+        },
+        "savedStopIds": {
+          "type": "array",
+          "description": "Bounded list of watched APSRTC stop IDs for 2-minute arrival push alerts (max 30)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "savedRouteIds",
+        "savedStopIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SearchHistoryItem": {
+      "title": "SearchHistoryItem",
+      "description": "Saved commuter search query across Vizag buses, routes, stops, or Gemini AI queries.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "query": {
+          "type": "string",
+          "description": "The search text or AI transit question entered by the user.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "category": {
+          "type": "string",
+          "description": "Context where the search occurred.",
+          "enum": ["bus", "route", "stop", "ai"]
+        },
+        "resultSummary": {
+          "type": "string",
+          "description": "Optional brief summary of matched result.",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the search entry was saved."
+        }
+      },
+      "required": ["userId", "query", "category", "resultSummary", "createdAt"]
+    },
+    "SavedCommute": {
+      "title": "SavedCommute",
+      "description": "Saved daily Vizag bus commute (From -> To stop pair) synced per commuter account.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "description": "Short commuter label such as Home -> Office.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "fromStopId": {
+          "type": "string",
+          "description": "Origin APSRTC stop ID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "fromStopName": {
+          "type": "string",
+          "description": "Origin stop display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "toStopId": {
+          "type": "string",
+          "description": "Destination APSRTC stop ID.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "toStopName": {
+          "type": "string",
+          "description": "Destination stop display name.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the commute was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the commute was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "fromStopId",
+        "fromStopName",
+        "toStopId",
+        "toStopName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CommunityReport": {
+      "title": "CommunityReport",
+      "description": "PII-free rider-submitted crowd level, bus issue signal, or quick stop note shared across signed-in commuters.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Author Firebase Auth UID (owner attribution only, never displayed).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean",
+          "description": "Explicit public visibility flag (must be true) for bounded community queries."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Type of rider report.",
+          "enum": ["crowd", "signal", "note"]
+        },
+        "busId": {
+          "type": "string",
+          "description": "Vehicle ID for crowd or signal reports (empty for stop notes).",
+          "maxLength": 128
+        },
+        "routeCode": {
+          "type": "string",
+          "description": "APSRTC route code such as 28K or 900K (empty for stop notes).",
+          "maxLength": 32
+        },
+        "stopId": {
+          "type": "string",
+          "description": "APSRTC stop ID for stop notes (empty for bus-only reports).",
+          "maxLength": 128
+        },
+        "value": {
+          "type": "string",
+          "description": "Crowd level, signal tag, or short stop tip text.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the report was submitted."
+        }
+      },
+      "required": [
+        "userId",
+        "isPublic",
+        "kind",
+        "busId",
+        "routeCode",
+        "stopId",
+        "value",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private owner-only commuter profile and saved route/stop preferences."
+    },
+    "/users/{userId}/searchHistory/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/SearchHistoryItem"
+      },
+      "description": "Per-user saved search history subcollection bounded by limit queries."
+    },
+    "/users/{userId}/savedCommutes/{commuteId}": {
+      "schema": {
+        "$ref": "#/entities/SavedCommute"
+      },
+      "description": "Per-user synced daily commutes (From -> To stop pairs) bounded by limit queries."
+    },
+    "/communityReports/{reportId}": {
+      "schema": {
+        "$ref": "#/entities/CommunityReport"
+      },
+      "description": "Append-only PII-free rider crowd reports, issue signals, and quick stop notes."
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# Replace @REPLACE_WITH_YOUR_GITHUB_USERNAME with the owner's GitHub username.
+# Turn on Branch Protection for `main` -> "Require a pull request before merging"
+# -> "Require review from Code Owners" so only the owner can release changes.
+* @REPLACE_WITH_YOUR_GITHUB_USERNAME
